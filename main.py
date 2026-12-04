@@ -74,9 +74,10 @@ def processar_data(data):
     local_cert_path = None
     
     try:
-        # Remover zero inicial das datas, se necessário
-        if data.startswith("0"):
-            data = data[1:]
+        # `data` fica sempre em DDMMYYYY (8 dígitos) para o banco. A API do BB
+        # exige o dia sem zero à esquerda (DMMYYYY), o que é ambíguo para
+        # strptime ("2122026" vira 21/02/2026), então só a chamada à API usa esse formato.
+        data_api = data[1:] if data.startswith("0") else data
 
         # Registrar início do processo para a data
         logger.info(f"Iniciando processamento para a data {data}")
@@ -100,8 +101,8 @@ def processar_data(data):
 
         # Executar ETL para a data específica
         logger.info(f"Executando ETL para a data {data}")
-        date_inicio = data
-        date_fim = data
+        date_inicio = data_api
+        date_fim = data_api
         df_resultante = executar_etl(extrato_url, headers, local_cert_path, pfx_password, date_inicio, date_fim)
 
         # Inserir no banco de dados
