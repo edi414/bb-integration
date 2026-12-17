@@ -2,12 +2,40 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.hazmat.backends import default_backend
 import os
+from datetime import datetime, timezone
 from utils.logger import setup_logger
 
 logger = setup_logger(
     "cert_handler",
     log_file="logs/cert_handler.log"
 )
+
+DIAS_ALERTA_VENCIMENTO = 15
+
+
+class CertificadoExpiradoError(Exception):
+    pass
+
+
+def verificar_validade(cert):
+    """
+    Falha com mensagem clara se o certificado estiver vencido e alerta
+    (nível ERROR, vira issue no Sentry) quando faltar pouco para vencer.
+    Sem isso, o vencimento só aparece como SSLV3_ALERT_CERTIFICATE_UNKNOWN da API do BB.
+    """
+    vencimento = cert.not_valid_after_utc
+    dias_restantes = (vencimento - datetime.now(timezone.utc)).days
+
+    if dias_restantes < 0:
+        raise CertificadoExpiradoError(
+            f"Certificado A1 vencido em {vencimento:%d/%m/%Y %H:%M} UTC. "
+            "Renove o certificado, cadastre no portal BB e atualize o arquivo no S3."
+        )
+    if dias_restantes <= DIAS_ALERTA_VENCIMENTO:
+        logger.error(f"Certificado A1 vence em {dias_restantes} dias ({vencimento:%d/%m/%Y}). Providencie a renovação.")
+    else:
+        logger.info(f"Certificado A1 válido até {vencimento:%d/%m/%Y}")
+
 
 def load_certificates(pfx_path, pfx_password):
     """
@@ -43,13 +71,14 @@ def load_certificates(pfx_path, pfx_password):
         logger.debug(f"Dados PFX lidos: {len(pfx_data)} bytes")
         
         # Carregar certificado
-        private_key, cert, _ = pkcs12.load_key_and_certificates(
-            pfx_data, 
-            pfx_password, 
+        private_key, cert, chain = pkcs12.load_key_and_certificates(
+            pfx_data,
+            pfx_password,
             default_backend()
         )
-        
+
         logger.info("Certificado PFX carregado com sucesso")
+        verificar_validade(cert)
         
         # Escrever chave privada e certificado em arquivos PEM
         with open(private_key_path, "wb") as key_file, open(cert_path, "wb") as cert_file:
@@ -59,6 +88,9 @@ def load_certificates(pfx_path, pfx_password):
                 encryption_algorithm=serialization.NoEncryption()
             ))
             cert_file.write(cert.public_bytes(serialization.Encoding.PEM))
+            # Cadeia intermediária, para o servidor conseguir validar o certificado do cliente
+            for intermediate in chain or []:
+                cert_file.write(intermediate.public_bytes(serialization.Encoding.PEM))
         
         logger.info(f"Arquivos PEM criados: {private_key_path}, {cert_path}")
         

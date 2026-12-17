@@ -4,8 +4,33 @@ import sentry_sdk
 from sentry_sdk.integrations.aws_lambda import AwsLambdaIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
 import logging
+import re
 from datetime import datetime
 from utils.logger import setup_logger
+
+# A gw-dev-app-key do BB vai na query string, e o requests coloca a URL inteira
+# na mensagem das exceções. Mascara a chave antes de mandar o evento pro Sentry.
+_APP_KEY_RE = re.compile(r"(gw-dev-app-key=)[^&\s'\")]+")
+
+
+def _redact(value):
+    if isinstance(value, str):
+        return _APP_KEY_RE.sub(r"\1[Filtered]", value)
+    if isinstance(value, dict):
+        # Também cobre o dict `params` capturado nas variáveis locais do stack trace
+        return {k: "[Filtered]" if k == "gw-dev-app-key" else _redact(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
+
+
+def _scrub_event(event, hint):
+    return _redact(event)
+
+
+def _scrub_breadcrumb(crumb, hint):
+    return _redact(crumb)
+
 
 # Configurar Sentry
 SENTRY_DSN = os.getenv("SENTRY_DSN")
@@ -18,6 +43,8 @@ if SENTRY_DSN:
         dsn=SENTRY_DSN,
         send_default_pii=True,
         integrations=[AwsLambdaIntegration(), sentry_logging],
+        before_send=_scrub_event,
+        before_breadcrumb=_scrub_breadcrumb,
     )
 
 from main import obter_datas_pendentes, processar_data
