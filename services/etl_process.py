@@ -20,16 +20,16 @@ logger = setup_logger(
 
 classifier = EmbeddingClassifier(k_neighbors=3)
 
-# A API de extratos do BB devolve 500 de forma intermitente (código 5738730,
-# "Erro Interno do Servidor"), e na tentativa seguinte a mesma data passa.
-# Até 4 novas tentativas, esperando 0s, 10s, 20s e 40s (~70s no pior caso).
-RETRY_5XX = Retry(
+# A API de extratos do BB devolve 500 (código 5738730, "Erro Interno do Servidor")
+# e 408 do gateway ("Request Time-out") de forma intermitente, e na tentativa
+# seguinte a mesma data passa. Até 4 novas tentativas, esperando 0s, 10s, 20s e 40s (~70s no pior caso).
+RETRY_BB = Retry(
     total=4,
     connect=0,  # erro de TLS/certificado não se resolve tentando de novo
     read=2,
     status=4,
     backoff_factor=5,
-    status_forcelist=[500, 502, 503, 504],
+    status_forcelist=[408, 500, 502, 503, 504],
     allowed_methods=["GET"],
     raise_on_status=False,  # devolve a última resposta para o tratamento de erro abaixo
 )
@@ -37,7 +37,7 @@ RETRY_5XX = Retry(
 
 def criar_sessao():
     session = requests.Session()
-    session.mount("https://", HTTPAdapter(max_retries=RETRY_5XX))
+    session.mount("https://", HTTPAdapter(max_retries=RETRY_BB))
     return session
 
 def get_extrato_data(extrato_url, headers, date_inicio, date_fim, pfx_password, pfx_path):
