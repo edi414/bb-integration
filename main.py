@@ -47,7 +47,7 @@ def obter_datas_pendentes():
     datas_falhadas = obter_datas_falhadas(process_name)
 
     # Obter datas sem registros em `datalancamento`
-    datas_nao_registradas = obter_datas_nao_registradas()
+    datas_nao_registradas = obter_datas_nao_registradas(process_name)
 
     # Combinar todas as datas
     datas_pendentes = set(datas_falhadas + datas_nao_registradas)
