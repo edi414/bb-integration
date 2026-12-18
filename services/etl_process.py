@@ -178,6 +178,15 @@ def executar_etl(extrato_url, headers, pfx_path, pfx_password, date_inicio, date
     # Remover registros de saldo
     df = df[~df['textoDescricaoHistorico'].isin(['SALDO ANTERIOR', 'S A L D O'])]
     logger.info(f"Após remover registros de saldo: {len(df)} registros")
+
+    # O extrato traz pagamentos agendados com a data futura do débito. Se o
+    # agendamento for cancelado ou remarcado, a linha gravada antes vira um débito
+    # que nunca aconteceu; ele entra quando o extrato da própria data for lido.
+    data_fim = dt.datetime.strptime(str(date_fim).zfill(8), '%d%m%Y').date()
+    futuros = df['dataLancamento'].apply(lambda d: d is not None and d > data_fim)
+    if futuros.any():
+        logger.info(f"Ignorando {int(futuros.sum())} lançamentos agendados para depois de {data_fim}")
+        df = df[~futuros]
     
     if len(df) == 0:
         logger.warning(f"Nenhum registro válido encontrado para o período {date_inicio} - {date_fim}")

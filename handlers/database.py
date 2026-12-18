@@ -152,7 +152,7 @@ def obter_datas_falhadas(process_name):
         logger.error(f"Erro ao consultar datas falhadas: {e}", exc_info=True)
         return []
 
-def obter_datas_nao_registradas():
+def obter_datas_nao_registradas(process_name):
     """
     Verifica o intervalo de datas do mês atual e retorna todas as datas
     (incluindo finais de semana) que não possuem registros na tabela extrato_juridica.
@@ -177,12 +177,25 @@ def obter_datas_nao_registradas():
 
         logger.debug(f"Verificando {len(todas_as_datas)} datas no período")
 
+        # O extrato traz pagamentos agendados com a data futura do débito. Essas
+        # linhas entram no banco antes da data chegar, então só contam como data
+        # importada as linhas gravadas no próprio dia ou depois dele.
         cursor.execute("""
             SELECT DISTINCT TO_CHAR(datalancamento, 'YYYY-MM-DD') AS data
             FROM extrato_juridica
             WHERE datalancamento IS NOT NULL
+              AND datalancamento <= date_insert::date
         """)
         datas_registradas = {row[0] for row in cursor.fetchall()}
+
+        # Dias sem lançamento (fins de semana, feriados) não têm linhas no
+        # extrato; se já foram processados com sucesso, não precisam voltar.
+        cursor.execute("""
+            SELECT TO_CHAR(created_at, 'YYYY-MM-DD')
+            FROM process_status
+            WHERE process_name = %s AND status = 'Processada'
+        """, (process_name,))
+        datas_registradas |= {row[0] for row in cursor.fetchall()}
 
         conn.close()
 
