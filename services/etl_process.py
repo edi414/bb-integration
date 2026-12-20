@@ -175,8 +175,11 @@ def executar_etl(extrato_url, headers, pfx_path, pfx_password, date_inicio, date
     
     df = pd.DataFrame(dados_processados)
     
-    # Remover registros de saldo
-    df = df[~df['textoDescricaoHistorico'].isin(['SALDO ANTERIOR', 'S A L D O'])]
+    # Remover registros de saldo. O BB manda linhas informativas (Saldo Atual,
+    # Saldo Disponivel, Invest. Resgate Autom...) com codigoHistorico 0; elas
+    # não são movimentação e inflavam a soma de créditos.
+    saldo = df['textoDescricaoHistorico'].isin(['SALDO ANTERIOR', 'S A L D O']) | (df['codigoHistorico'].astype(int) == 0)
+    df = df[~saldo]
     logger.info(f"Após remover registros de saldo: {len(df)} registros")
 
     # O extrato traz pagamentos agendados com a data futura do débito. Se o
